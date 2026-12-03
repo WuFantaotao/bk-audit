@@ -170,3 +170,76 @@ class V4MultitenantTests(SimpleTestCase):
             },
         )
         self.admin.assert_not_called()
+
+    def test_resource_actions_insert_tenant_path_for_non_default_tenant(self):
+        cases = [
+            (
+                sdk.DataIdGet,
+                {"namespace": "audit", "name": "source"},
+                "/v4/tenants/tencent/namespaces/audit/dataids/source/",
+            ),
+            (
+                sdk.DataIdTail,
+                {"namespace": "audit", "name": "source"},
+                "/v4/tenants/tencent/namespaces/audit/dataids/source/tail_kafka/",
+            ),
+            (
+                sdk.ResultTableResourceGet,
+                {"namespace": "audit", "name": "table"},
+                "/v4/tenants/tencent/namespaces/audit/resulttables/table/",
+            ),
+            (
+                sdk.ResultTableInfo,
+                {"tenant": "tencent", "result_table_id": "7_test"},
+                "/v4/tenants/tencent/result_tables/7_test/",
+            ),
+            (
+                sdk.DatasetDetail,
+                {"tenant": "tencent", "namespace": "audit", "dataset_name": "dataset_a"},
+                "/v4/tenants/tencent/databus/dataset/audit/detail/dataset_a/",
+            ),
+            (
+                sdk.DatasetList,
+                {"tenant": "tencent", "namespace": "audit"},
+                "/v4/tenants/tencent/databus/dataset/audit/dataset_list/",
+            ),
+            (
+                sdk.StorageAssetGet,
+                {"tenant": "tencent", "project_name": "audit", "sub_type": "Redis", "asset_name": "redis_a"},
+                "/v4/tenants/tencent/res_manage/assets/audit/Redis/redis_a/",
+            ),
+            (
+                sdk.DataSourceNotifies,
+                {"tenant": "tencent", "namespace": "audit", "name": "source"},
+                "/v4/tenants/tencent/databus/data_source/notifies/",
+            ),
+        ]
+        for resource_class, params, path in cases:
+            with self.subTest(resource=resource_class.__name__):
+                endpoint = resource_class()
+                endpoint.session.get = mock.Mock(return_value=self.response({}))
+                with mock.patch.object(endpoint, "build_header", return_value={}):
+                    endpoint.request(**params)
+                self.assertTrue(endpoint.session.get.call_args.args[0].endswith(path))
+
+    @override_settings(BKPAAS_MULTI_TENANT_MODE=False, BKBASE_V4_TENANT="default")
+    def test_default_tenant_keeps_legacy_resource_path(self):
+        endpoint = sdk.DataIdGet()
+        endpoint.session.get = mock.Mock(return_value=self.response({}))
+        with mock.patch.object(endpoint, "build_header", return_value={}):
+            endpoint.request(namespace="audit", name="source")
+        url = endpoint.session.get.call_args.args[0]
+        self.assertTrue(url.endswith("/v4/namespaces/audit/dataids/source/"))
+        self.assertNotIn("/tenants/", url)
+
+    @override_settings(BKPAAS_MULTI_TENANT_MODE=False, BKBASE_V4_TENANT="custom_single")
+    def test_single_tenant_non_default_v4_tenant_uses_tenant_path(self):
+        endpoint = sdk.DataIdGet()
+        endpoint.session.get = mock.Mock(return_value=self.response({}))
+        with mock.patch.object(endpoint, "build_header", return_value={}):
+            endpoint.request(namespace="audit", name="source")
+        self.assertTrue(
+            endpoint.session.get.call_args.args[0].endswith(
+                "/v4/tenants/custom_single/namespaces/audit/dataids/source/"
+            )
+        )

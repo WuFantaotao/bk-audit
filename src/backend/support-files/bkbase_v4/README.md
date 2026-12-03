@@ -142,9 +142,9 @@ IAM后置绑定必须实际 `ready=true`；清单可省略ready但不能声明fa
 | DataSource | `/v4/tenants/{tenant}/namespaces/{namespace}/datasources/{name}/` |
 | Clean | `/v4/tenants/{tenant}/namespaces/{namespace}/cleans/{name}/` |
 | DataStorage | `/v4/tenants/{tenant}/namespaces/{namespace}/datastorages/{name}/` |
-| DataId | `/v4/namespaces/{namespace}/dataids/{name}/` |
-| ResultTable | `/v4/namespaces/{namespace}/resulttables/{name}/` |
-| ResultTable、operation=result_table_info | `/v4/result_tables/{logical_id}/`，item 另给 `logical_id` |
+| DataId | `/v4/tenants/{tenant}/namespaces/{namespace}/dataids/{name}/` |
+| ResultTable | `/v4/tenants/{tenant}/namespaces/{namespace}/resulttables/{name}/` |
+| ResultTable、operation=result_table_info | `/v4/tenants/{tenant}/result_tables/{logical_id}/`，item 另给 `logical_id` |
 
 ResultTableInfo 与原生 ResultTable 可分别保留各一份；所用 Ref 仍须对应响应 metadata 的 tenant/namespace/name。缺 GET、缺状态/逻辑身份/版本/范围、无对应断言报 `NOT_CHECKED`；错 HTTP、错误 API code、错路径/租户/身份、过期或未来时间、重复回执报 `FAIL`。缺资源不当不存在后自动创建。DataStorage `phase=Ok` 只表示配置生效，不解释为任务运行或非空；元数据缺 `physical_table_name` 不直接判失败，原配置/正式清单的目标仍用于后置存储目标对账（C30）。不从 `spec.bizId` 猜旧业务身份。
 

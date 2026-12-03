@@ -7,6 +7,7 @@ import abc
 import re
 from contextvars import ContextVar
 from time import monotonic
+from urllib.parse import quote
 
 from bk_resource.exceptions import APIRequestError
 from bk_resource.settings import bk_resource_settings
@@ -16,6 +17,7 @@ from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from requests.exceptions import Timeout as RequestTimeout
 from urllib3.util import Timeout
 
+from api.bk_base_v4.constants import DEFAULT_TENANT_ID
 from api.bk_base_v4.serializers import (
     BatchStatusListRequestSerializer,
     CleanDebugRequestSerializer,
@@ -80,6 +82,21 @@ def is_init_deadline_before_send(error: BaseException) -> bool:
             return True
         error = error.__cause__
     return False
+
+
+def tenant_resource_action(path: str):
+    """资源类 V4 路径：非默认租户在 /v4/ 后补 /tenants/{tenant}，默认租户保留兼容路径。"""
+    if not path.startswith("/v4/") or path.startswith("/v4/tenants/"):
+        raise ImproperlyConfigured(f"Unsupported BKBase V4 resource action: {path}")
+
+    @property
+    def action(self):
+        tenant = get_bkbase_v4_tenant()
+        if not tenant or tenant == DEFAULT_TENANT_ID:
+            return path
+        return f"/v4/tenants/{quote(tenant, safe='')}/{path[len('/v4/'):]}"
+
+    return action
 
 
 class BkBaseV4Resource(AuditBkApiResource, abc.ABC):
@@ -286,7 +303,7 @@ class DatasetResource(BkBaseV4Resource, abc.ABC):
 class ResultTableInfo(DatasetResource):
     """按逻辑 ID 查询正式结果表，错误不代表允许创建或接管资源。"""
 
-    action = "/v4/result_tables/{result_table_id}/"
+    action = tenant_resource_action("/v4/result_tables/{result_table_id}/")
     method = "GET"
     url_keys = ["result_table_id"]
     RequestSerializer = ResultTableInfoRequestSerializer
@@ -304,7 +321,7 @@ class ResultTableInfo(DatasetResource):
 class DatasetDetail(DatasetResource):
     """读取指定项目数据集详情。"""
 
-    action = "/v4/databus/dataset/{namespace}/detail/{dataset_name}/"
+    action = tenant_resource_action("/v4/databus/dataset/{namespace}/detail/{dataset_name}/")
     method = "GET"
     url_keys = ["namespace", "dataset_name"]
     RequestSerializer = DatasetDetailRequestSerializer
@@ -314,7 +331,7 @@ class DatasetDetail(DatasetResource):
 class DatasetList(DatasetResource):
     """读取项目数据集的一页，分页在Service推进。"""
 
-    action = "/v4/databus/dataset/{namespace}/dataset_list/"
+    action = tenant_resource_action("/v4/databus/dataset/{namespace}/dataset_list/")
     method = "GET"
     url_keys = ["namespace"]
     RequestSerializer = DatasetListRequestSerializer
@@ -325,7 +342,7 @@ class DatasetList(DatasetResource):
 class StorageAssetCreate(RedactedRequestLogMixin, DatasetResource):
     """登记Redis存储资产；受理返回asset_name，不冒充正式Ref或连通成功。"""
 
-    action = "/v4/res_manage/assets/storage/"
+    action = tenant_resource_action("/v4/res_manage/assets/storage/")
     method = "POST"
     RequestSerializer = RedisAssetCreateRequestSerializer
     ResponseSerializer = ObjectResponseSerializer
@@ -355,7 +372,7 @@ class StorageAssetCreate(RedactedRequestLogMixin, DatasetResource):
 class StorageAssetGet(DatasetResource):
     """读取权威resource_ns；连接口令可能为遮罩，仅供元数据查看。"""
 
-    action = "/v4/res_manage/assets/{project_name}/{sub_type}/{asset_name}/"
+    action = tenant_resource_action("/v4/res_manage/assets/{project_name}/{sub_type}/{asset_name}/")
     method = "GET"
     url_keys = ["project_name", "sub_type", "asset_name"]
     RequestSerializer = StorageAssetGetRequestSerializer
@@ -388,7 +405,7 @@ class StorageAssetGet(DatasetResource):
 class StorageAssetList(DatasetResource):
     """按可信项目视角分页读取存储资产，保留本地与共享归属的上游区分。"""
 
-    action = "/v4/res_manage/assets/"
+    action = tenant_resource_action("/v4/res_manage/assets/")
     method = "GET"
     RequestSerializer = StorageAssetListRequestSerializer
     ResponseSerializer = ObjectResponseSerializer
@@ -556,7 +573,7 @@ class DataConnUpdate(DataConnGet):
 class DataSourceNotifies(DatasetResource):
     """读取Source/Flow通知配置；首次GET可能生成对象的默认配置。"""
 
-    action = "/v4/databus/data_source/notifies/"
+    action = tenant_resource_action("/v4/databus/data_source/notifies/")
     method = "GET"
     RequestSerializer = NotifyGetRequestSerializer
     ResponseSerializer = ObjectResponseSerializer
@@ -570,7 +587,7 @@ class DataSourceNotifiesUpdate(DataSourceNotifies):
 
 
 class DataIdTail(BkBaseV4Resource):
-    action = "/v4/namespaces/{namespace}/dataids/{name}/tail_kafka/"
+    action = tenant_resource_action("/v4/namespaces/{namespace}/dataids/{name}/tail_kafka/")
     method = "GET"
     url_keys = ["namespace", "name"]
     RequestSerializer = DataIdTailRequestSerializer
@@ -578,9 +595,9 @@ class DataIdTail(BkBaseV4Resource):
 
 
 class DataIdGet(BkBaseV4Resource):
-    """读取通用资源详情；无tenant路径的使用范围由Service限定。"""
+    """读取通用资源详情；默认租户保留兼容路径，非默认租户显式携带租户段。"""
 
-    action = "/v4/namespaces/{namespace}/dataids/{name}/"
+    action = tenant_resource_action("/v4/namespaces/{namespace}/dataids/{name}/")
     method = "GET"
     url_keys = ["namespace", "name"]
     RequestSerializer = DataIdTailRequestSerializer
@@ -590,7 +607,7 @@ class DataIdGet(BkBaseV4Resource):
 class ResultTableResourceGet(DataIdGet):
     """读取正式ResultTable资源，区别于逻辑ID的MCP元数据。"""
 
-    action = "/v4/namespaces/{namespace}/resulttables/{name}/"
+    action = tenant_resource_action("/v4/namespaces/{namespace}/resulttables/{name}/")
 
 
 class CleanDebug(BkBaseV4Resource):

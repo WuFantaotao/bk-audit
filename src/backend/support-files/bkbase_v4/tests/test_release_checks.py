@@ -148,7 +148,7 @@ def fixtures():
         {
             "ref": input_ref,
             "method": "GET",
-            "url": "https://platform.example/v4/namespaces/legacy_project/resulttables/input/",
+            "url": "https://platform.example/v4/tenants/tenant/namespaces/legacy_project/resulttables/input/",
             "http_status": 200,
             "collected_at": "2026-11-17T09:00:00+00:00",
             "body": {
@@ -231,9 +231,9 @@ def resource_fixtures():
     )
     receipts["items"] = []
     routes = {
-        "DataId": "/v4/namespaces/{namespace}/dataids/{name}/",
+        "DataId": "/v4/tenants/{tenant}/namespaces/{namespace}/dataids/{name}/",
         "Clean": "/v4/tenants/{tenant}/namespaces/{namespace}/cleans/{name}/",
-        "ResultTable": "/v4/namespaces/{namespace}/resulttables/{name}/",
+        "ResultTable": "/v4/tenants/{tenant}/namespaces/{namespace}/resulttables/{name}/",
         "DataStorage": "/v4/tenants/{tenant}/namespaces/{namespace}/datastorages/{name}/",
     }
     for resource, spec in bodies:
@@ -1106,7 +1106,7 @@ class IamPostflightTests(unittest.TestCase):
         table_info.update(
             operation="result_table_info",
             logical_id="22_logs",
-            url="https://platform.example/v4/result_tables/22_logs/",
+            url="https://platform.example/v4/tenants/tenant/result_tables/22_logs/",
         )
         table_info["body"]["status"]["related"] = [
             {

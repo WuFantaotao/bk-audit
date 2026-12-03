@@ -27,8 +27,8 @@ ROUTES = {
     "Clean": "/v4/tenants/{tenant}/namespaces/{namespace}/cleans/{name}/",
     "DataSource": "/v4/tenants/{tenant}/namespaces/{namespace}/datasources/{name}/",
     "DataStorage": "/v4/tenants/{tenant}/namespaces/{namespace}/datastorages/{name}/",
-    "DataId": "/v4/namespaces/{namespace}/dataids/{name}/",
-    "ResultTable": "/v4/namespaces/{namespace}/resulttables/{name}/",
+    "DataId": "/v4/tenants/{tenant}/namespaces/{namespace}/dataids/{name}/",
+    "ResultTable": "/v4/tenants/{tenant}/namespaces/{namespace}/resulttables/{name}/",
 }
 OWNER_MODELS = {
     "flow": "strategy_v2.strategy",
@@ -225,7 +225,9 @@ class Inspector:
                         and bool(re.fullmatch(r"[0-9]+_[A-Za-z0-9_]+", item["logical_id"])),
                         "RECEIPT_URL",
                     )
-                    path = "/v4/result_tables/{}/".format(quote(item["logical_id"], safe=""))
+                    path = "/v4/tenants/{}/result_tables/{}/".format(
+                        quote(ref["tenant"], safe=""), quote(item["logical_id"], safe="")
+                    )
                 else:
                     self.require(key[1] == "resource_get" and ref["kind"] in ROUTES, "RECEIPT_OPERATION")
                     path = ROUTES[ref["kind"]].format(**{k: quote(v, safe="") for k, v in ref.items()})
