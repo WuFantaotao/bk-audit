@@ -63,6 +63,12 @@ class IAMV4Permission:
             _CALLBACK_TOKEN_CACHE.set(key, token, _CALLBACK_TOKEN_TTL_SECONDS)
         return token
 
+    @staticmethod
+    def is_verified_gateway_request(request) -> bool:
+        """请求是否带网关注入的已认证应用身份（JWT 验签后由 APIGW 中间件写入）。"""
+        app = getattr(request, "app", None)
+        return bool(app is not None and getattr(app, "verified", False))
+
     @classmethod
     def is_resource_callback_auth_allowed(cls, system_id: str, authorization: str) -> bool:
         """回调只接受 IAM 系统凭据，不依赖用户登录态。"""

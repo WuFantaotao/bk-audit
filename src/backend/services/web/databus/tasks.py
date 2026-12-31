@@ -581,7 +581,8 @@ def check_join_data():
             resp = web.post(
                 pull_handler.url,
                 json=body,
-                headers={"Authorization": pull_handler.authorization},
+                headers=pull_handler.callback_headers,
+                allow_redirects=False,
                 timeout=PULL_HANDLER_PRE_CHECK_TIMEOUT,
             )
             resp.raise_for_status()  # 检查请求是否成功

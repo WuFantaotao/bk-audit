@@ -26,6 +26,7 @@ from api.user_manage.default import BatchLookupVirtualUserResource
 from apps.itsm.utils import get_itsm_v4_system_id
 from apps.meta.models import GlobalMetaConfig
 from apps.meta.utils.builtin_assets import get_builtin_asset_system_id
+from apps.permission.handlers.backends import get_iam_v4_callback_url
 from core.tenant import TENANT_ID_HEADER, use_multi_tenant_mode
 from services.web.databus.constants import (
     COLLECTOR_PLUGIN_ID,
@@ -236,9 +237,14 @@ def dependencies(probe):
 
     iam_system_id, iam_tenant = settings.BK_IAM_SYSTEM_ID, settings.SYSTEM_TENANT_ID
     iam_allowed_paths = {f"/api/v1/open/{ns}/share/model/systems/{{system_id}}/" for ns in ("rabc", "rbac")}
-    # 回调令牌属于注册租户，业务同步使用实例租户；同一路径需分别验证。
+    # auth_token 下线后不再断言回调凭据；回调令牌属于注册租户，业务同步使用实例租户；同一路径需分别验证。
     for case, resource, tenant, check in (
-        ("iam_callback_token", RetrieveCallbackSystemResource(), iam_tenant, "callback_token"),
+        (
+            "iam_callback_url",
+            RetrieveCallbackSystemResource(),
+            iam_tenant,
+            ("iam_callback_url", get_iam_v4_callback_url()),
+        ),
         ("iam.system", RetrieveSystemResource(), settings.BK_TENANT_ID, ("iam_system", iam_system_id)),
     ):
         probe.call(

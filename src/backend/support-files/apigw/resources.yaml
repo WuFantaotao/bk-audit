@@ -2815,6 +2815,32 @@ paths:
         disabledStages: []
         descriptionEn: null
   # END generated MCP paths
+  /iam/resources/:
+    post:
+      operationId: iam_resources_callback
+      description: IAM V4 资源回调（应用态）。权限中心经审计网关回调审计自身资源，后端只认网关注入的应用身份。
+      tags: []
+      responses:
+        default:
+          description: ""
+      x-bk-apigateway-resource:
+        isPublic: false
+        allowApplyPermission: false
+        matchSubpath: false
+        backend:
+          type: HTTP
+          method: post
+          path: /api/v1/iam/resources/
+          matchSubpath: false
+          timeout: 0
+          upstreams: {}
+          transformHeaders: {}
+        authConfig:
+          appVerifiedRequired: true
+          resourcePermissionRequired: true
+          userVerifiedRequired: false
+        disabledStages: []
+        descriptionEn: IAM V4 resource callback (application identity). IAM calls audit resources through the audit API gateway; the backend only accepts the gateway-injected application identity.
   /asset/pull_info/:
     get:
       operationId: asset_pull_info

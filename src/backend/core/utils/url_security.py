@@ -28,6 +28,8 @@ class URLSecurityError(Exception):
 ALLOWED_SCHEMES = ("http", "https")
 # 资源路径禁用前缀：? / # 会截断路径注入 query/fragment，// 有 protocol-relative 歧义
 PATH_FORBIDDEN_PREFIXES = ("?", "#", "//")
+# 网关应用身份头：值为含 bk_app_secret 的 JSON，日志与公开摘要必须脱敏。
+X_BKAPI_AUTHORIZATION_HEADER = "X-Bkapi-Authorization"
 
 
 def validate_request_url(url: str, allow_empty: bool = True) -> None:
@@ -65,12 +67,15 @@ def validate_request_url(url: str, allow_empty: bool = True) -> None:
 
 
 def mask_authorization(headers: dict) -> dict:
-    """返回请求头脱敏副本：Authorization 值仅保留认证类型前缀（如 Basic ***）。"""
+    """返回请求头脱敏副本：Authorization 保留认证类型前缀，网关身份头整体置 ***。"""
     masked = dict(headers or {})
     auth = masked.get("Authorization")
     if auth:
         scheme = str(auth).split(" ", 1)[0]
         masked["Authorization"] = f"{scheme} ***"
+    gateway_auth = masked.get(X_BKAPI_AUTHORIZATION_HEADER)
+    if gateway_auth:
+        masked[X_BKAPI_AUTHORIZATION_HEADER] = "***"
     return masked
 
 
