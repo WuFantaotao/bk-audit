@@ -148,9 +148,15 @@ def inspect_result(check, value):
     if check == "hosts":
         count = sum(nonblank(host) for group in payload.values() if isinstance(group, list) for host in group)
         return count > 0, {"host_count": count}
-    if check in ("token", "callback_token"):
-        token = payload.get("bk_data_token") if check == "token" else obj(payload.get("system_info")).get("auth_token")
+    if check == "token":
+        token = payload.get("bk_data_token")
         return nonblank(token), {"token_present": nonblank(token)}
+    if isinstance(check, tuple) and check and check[0] == "iam_callback_url":
+        # auth_token 下线后核对 IAM 登记的回调地址与部署声明的网关地址一致。
+        expected = check[1]
+        actual = obj(payload.get("system_info")).get("callback_url")
+        matched = bool(expected) and actual == expected
+        return matched, {"callback_url_matches_gateway": matched}
     if check == "share_permission":
         return payload.get("check_result") is True, {"allowed": payload.get("check_result") is True}
     if check == "admin":

@@ -19,6 +19,7 @@ to the current version of the project delivered to anyone in the future.
 import json
 
 from blueapps.utils.logger import logger
+from django.conf import settings
 from django.http import JsonResponse
 from iam.contrib.django.dispatcher import (
     DjangoBasicResourceApiDispatcher,
@@ -30,10 +31,14 @@ from iam.resource.utils import get_filter_obj, get_page_obj
 
 from apps.permission.constants import RESOURCE_PRECHECK_HEADER
 from apps.permission.handlers.backends import CallbackAuthUnavailable, is_iam_v4_backend
+from apps.permission.handlers.iam_v4 import IAMV4Permission
 from core.tenant import get_bk_tenant_id, normalize_tenant_id, use_multi_tenant_mode
 
 RESOURCE_CALLBACK_PROTOCOL_V3 = "v3"
 RESOURCE_CALLBACK_PROTOCOL_V4 = "v4"
+# V4 回调鉴权开关取值，与 config/default.py 的 IAM_V4_CALLBACK_AUTH_MODE 对齐。
+CALLBACK_AUTH_MODE_JWT_OR_BASIC = "jwt_or_basic"
+CALLBACK_AUTH_MODE_JWT_ONLY = "jwt_only"
 
 
 class BkAuditResourceApiDispatcher(DjangoBasicResourceApiDispatcher):
@@ -113,6 +118,15 @@ class BkAuditResourceApiDispatcher(DjangoBasicResourceApiDispatcher):
     def _fail_response(self, code: int, message: str, request_id: str, protocol: str) -> JsonResponse:
         return self._format_response(fail_response(code, message, request_id), protocol)
 
+    def _verify_v4_callback_auth(self, request) -> bool:
+        """V4 回调鉴权：网关身份直接放行；jwt_only 拒绝 Basic，jwt_or_basic 再验 Basic。"""
+        if IAMV4Permission.is_verified_gateway_request(request):
+            return True
+        if settings.IAM_V4_CALLBACK_AUTH_MODE == CALLBACK_AUTH_MODE_JWT_ONLY:
+            return False
+        auth = request.META.get("HTTP_AUTHORIZATION", "")
+        return self.iam.is_resource_callback_auth_allowed(self.system, auth)
+
     def _dispatch(self, request):
         request_id = request.META.get("HTTP_X_REQUEST_ID", "")
 
@@ -123,14 +137,22 @@ class BkAuditResourceApiDispatcher(DjangoBasicResourceApiDispatcher):
 
         protocol = self._get_protocol()
 
-        auth = request.META.get("HTTP_AUTHORIZATION", "")
         try:
-            auth_allowed = self.iam.is_resource_callback_auth_allowed(self.system, auth)
+            if protocol == RESOURCE_CALLBACK_PROTOCOL_V4:
+                auth_allowed = self._verify_v4_callback_auth(request)
+            else:
+                auth = request.META.get("HTTP_AUTHORIZATION", "")
+                auth_allowed = self.iam.is_resource_callback_auth_allowed(self.system, auth)
         except CallbackAuthUnavailable:
             logger.error("resource request(%s) could not load IAM callback credentials", request_id)
             return self._fail_response(503, "IAM callback authentication unavailable", request_id, protocol)
         if not auth_allowed:
-            logger.error("resource request(%s) basic auth failed", request_id)
+            logger.error("resource request(%s) callback auth failed", request_id)
+            if (
+                protocol == RESOURCE_CALLBACK_PROTOCOL_V4
+                and settings.IAM_V4_CALLBACK_AUTH_MODE == CALLBACK_AUTH_MODE_JWT_ONLY
+            ):
+                return self._fail_response(401, "apigw app authentication required", request_id, protocol)
             return self._fail_response(401, "basic auth failed", request_id, protocol)
 
         if (

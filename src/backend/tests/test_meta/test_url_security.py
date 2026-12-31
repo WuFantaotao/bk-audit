@@ -103,6 +103,19 @@ class URLSecurityUtilsTest(TestCase):
         # 无 Authorization 原样返回
         self.assertEqual(mask_authorization({"X-Token": "1"}), {"X-Token": "1"})
 
+    def test_mask_gateway_authorization_header(self):
+        headers = {
+            "X-Bkapi-Authorization": '{"bk_app_code": "audit-pull", "bk_app_secret": "secret-value"}',
+            "Content-Type": "application/json",
+        }
+        masked = mask_authorization(headers)
+        self.assertEqual(masked["X-Bkapi-Authorization"], "***")
+        self.assertEqual(masked["Content-Type"], "application/json")
+        # 原 dict 不被修改
+        self.assertEqual(
+            headers["X-Bkapi-Authorization"], '{"bk_app_code": "audit-pull", "bk_app_secret": "secret-value"}'
+        )
+
 
 class GetSchemaSecurityTest(TestCase):
     """ResourceTypeSchema.get_schema 发送侧防护测试"""
@@ -115,6 +128,7 @@ class GetSchemaSecurityTest(TestCase):
             namespace="default",
             name="URLSec",
             callback_url="https://callback.example.com",
+            auth_token="urlsec-token",
         )
         self.resource_type = ResourceType.objects.create(
             system_id=self.system.system_id,

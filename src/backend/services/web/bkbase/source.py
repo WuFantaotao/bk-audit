@@ -26,6 +26,7 @@ from apps.meta.utils.builtin_assets import is_audit_asset_system
 from core.exceptions import LockError
 from core.models import get_request_username
 from core.tenant import TENANT_ID_HEADER, use_multi_tenant_mode
+from core.utils.url_security import X_BKAPI_AUTHORIZATION_HEADER
 from services.web.bkbase.common import (
     build_resource_name,
     data_source_projects,
@@ -66,6 +67,8 @@ from services.web.databus.constants import (
 from services.web.databus.models import CollectorConfig, CollectorPlugin, Snapshot
 
 LEGACY_SCENARIO_BY_REPORT_TYPE = {"log_collection": "log", "rest_api": "http"}
+# 连接里含密钥的敏感头：公开摘要与回执校验都要单独处理。
+SENSITIVE_PULL_HEADERS = ("Authorization", X_BKAPI_AUTHORIZATION_HEADER)
 
 
 def _source_list(payload):
@@ -742,13 +745,14 @@ def _operation_source_matches(operation, value, key, join_data_type):
 
 
 def pull_connection_digest(resource, *, public=False):
-    """只摘要受管连接字段；公开目标忽略平台加密后的 Authorization。"""
+    """只摘要受管连接字段；公开目标忽略平台加密后的敏感认证头。"""
     spec = resource["spec"]
     conn_info = deepcopy(spec["conn_info"])
     if public:
         headers = conn_info.get("headers")
         if isinstance(headers, dict):
-            headers.pop("Authorization", None)
+            for name in SENSITIVE_PULL_HEADERS:
+                headers.pop(name, None)
     digest = {"conn_info": conn_info, "data_conn_alias": spec.get("data_conn_alias")}
     if not public:
         annotations = resource["metadata"].get("annotations") or {}
@@ -764,7 +768,8 @@ def _legacy_pull_connection_digest(resource, *, public=False):
     if public:
         headers = normalized["spec"]["conn_info"].get("headers")
         if isinstance(headers, dict):
-            headers.pop("Authorization", None)
+            for name in SENSITIVE_PULL_HEADERS:
+                headers.pop(name, None)
         annotations = normalized["metadata"].get("annotations")
         if isinstance(annotations, dict):
             annotations.pop("conn_info_encrypted", None)
@@ -799,17 +804,17 @@ def accepted_pull_connection_digests(context, ref, result, desired, plan):
     """核对正式 DataConn 受理回执，返回两版 Worker 后续 GET 使用的密文摘要。"""
     try:
         result = {"kind": "DataConn", **result}
-        submitted_auth = desired["spec"]["conn_info"]["headers"].get("Authorization")
-        saved_auth = result["spec"]["conn_info"]["headers"].get("Authorization")
+        submitted = {name: desired["spec"]["conn_info"]["headers"].get(name) for name in SENSITIVE_PULL_HEADERS}
+        saved = {name: result["spec"]["conn_info"]["headers"].get(name) for name in SENSITIVE_PULL_HEADERS}
+        submitted_sensitive = [name for name in SENSITIVE_PULL_HEADERS if submitted[name]]
         if (
             result["status"].get("phase") == "Pending"
             and _binding_resource_ref(context, result, "DataConn") == ref
             and pull_connection_matches_digest(result, plan, "public_target", public=True)
             and (
-                not submitted_auth
+                not submitted_sensitive
                 or (
-                    isinstance(saved_auth, str)
-                    and bool(saved_auth)
+                    all(isinstance(saved[name], str) and bool(saved[name]) for name in submitted_sensitive)
                     and result["metadata"].get("annotations", {}).get("conn_info_encrypted") == "true"
                 )
             )
@@ -861,20 +866,23 @@ def _observed_pull_tenant_headers(headers: dict) -> list:
     return [value for key, value in headers.items() if key.lower() == TENANT_ID_HEADER.lower()]
 
 
-def _existing_pull_expected_headers(expected: dict, observed: dict) -> dict:
-    """验证可信回调的存量租户头，其缺省或实际序列化形式由原连接保留。"""
+def _existing_pull_expected_headers(expected: dict, observed: dict, *, refresh: bool = False) -> dict:
+    """验证可信回调的存量租户头；缺省或实际序列化形式由原连接保留，显式刷新才补写。"""
     if TENANT_ID_HEADER not in expected:
         return expected
     tenant_headers = _observed_pull_tenant_headers(observed)
     if tenant_headers and (not tenant_headers[0] or tenant_headers != [expected[TENANT_ID_HEADER]]):
         raise BKBaseResourceMappingError(message="Existing DataConn tenant header is invalid or ambiguous")
+    if refresh:
+        # 显式刷新：允许补写缺失的租户头。
+        return expected
     # 不修改生成配置（仍参与意图摘要），也不补写或替换原连接上的租户头。
     remaining = expected.copy()
     remaining.pop(TENANT_ID_HEADER)
     return remaining
 
 
-def _configured_pull_connection(snapshot, connection, params, *, current_source):
+def _configured_pull_connection(snapshot, connection, params, *, current_source, refresh=False):
     """使用当前系统配置，保留GET返回的其余完整字段。
 
     Authorization来自系统可信配置，明文相同则平台沿用原密文，变化则重新加密。
@@ -904,26 +912,43 @@ def _configured_pull_connection(snapshot, connection, params, *, current_source)
             raise BKBaseResourceMappingError(
                 message="Cannot carry a DataConn tenant header to a new untrusted callback"
             )
-        headers.update(_existing_pull_expected_headers(scope_headers, headers))
+        headers.update(_existing_pull_expected_headers(scope_headers, headers, refresh=refresh))
         conn.update(url=base, headers=headers)
     except (KeyError, TypeError, ValueError, AttributeError) as error:
         raise BKBaseResourceMappingError(message="Incomplete PULL connection configuration") from error
     return desired
 
 
+def refresh_pull_connection_plan(snapshot, params, *, context=None):
+    """构造存量 DataConn 的显式刷新目标（网关地址、网关凭据、租户头）；只读，不写平台。"""
+    context = context or get_bkbase_context()
+    binding = snapshot.bkbase_v4_resources
+    current = _replay_resource(context, binding["data_source"], "DataSource", api.bk_base_v4.data_source_get)
+    conn_ref = _replay_ref(context, current["spec"].get("data_conn"), "DataConn")
+    connection = _replay_resource(context, conn_ref, "DataConn", api.bk_base_v4.data_conn_get)
+    desired = _configured_pull_connection(snapshot, connection, params, current_source=current, refresh=True)
+    if desired == connection:
+        return None
+    check_pull_connection_writer(snapshot, context, conn_ref)
+    return conn_ref, desired
+
+
 def _pull_headers_match(expected, connection, *, preserve_encrypted_auth=False):
-    """匹配存量连接头，正式标记的 Authorization 密文可沿用已保存值。"""
+    """匹配存量连接头，正式标记的敏感头密文可沿用已保存值。"""
     headers = connection["spec"]["conn_info"]["headers"]
     expected = _existing_pull_expected_headers(expected, headers)
-    auth = headers.get("Authorization")
     keep_ciphertext = (
-        preserve_encrypted_auth
-        and connection["metadata"].get("annotations", {}).get("conn_info_encrypted") == "true"
-        and isinstance(auth, str)
-        and bool(auth)
+        preserve_encrypted_auth and connection["metadata"].get("annotations", {}).get("conn_info_encrypted") == "true"
     )
     return all(
-        (key == "Authorization" and keep_ciphertext) or headers.get(key) == value for key, value in expected.items()
+        (
+            key in SENSITIVE_PULL_HEADERS
+            and keep_ciphertext
+            and isinstance(headers.get(key), str)
+            and bool(headers.get(key))
+        )
+        or headers.get(key) == value
+        for key, value in expected.items()
     )
 
 

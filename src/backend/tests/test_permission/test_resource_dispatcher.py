@@ -245,6 +245,56 @@ class TestBkAuditResourceApiDispatcher(SimpleTestCase):
         self.assertNotIn(supplied, "\n".join(logs.output))
         self.assertNotIn(IAM_TOKEN, "\n".join(logs.output))
 
+    @override_settings(IAM_PERMISSION_BACKEND="v4", IAM_V4_CALLBACK_AUTH_MODE="jwt_or_basic")
+    def test_v4_verified_gateway_request_skips_basic_and_token_lookup(self):
+        dispatcher = self.make_dispatcher()
+        dispatcher.register("scene", FakeResourceProvider())
+        request = self.callback_request(IAM_AUTH)
+        request.app = mock.Mock(verified=True)
+
+        response = dispatcher._dispatch(request)
+
+        self.assertEqual(response.status_code, 200)
+        self.gateway.get.assert_not_called()
+
+    @override_settings(IAM_PERMISSION_BACKEND="v4", IAM_V4_CALLBACK_AUTH_MODE="jwt_only")
+    def test_v4_jwt_only_rejects_direct_call_without_gateway_identity(self):
+        provider = FakeResourceProvider()
+        dispatcher = self.make_dispatcher()
+        dispatcher.register("scene", provider)
+
+        response = dispatcher._dispatch(self.callback_request(IAM_AUTH))
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(json.loads(response.content)["error"]["message"], "apigw app authentication required")
+        self.gateway.get.assert_not_called()
+        self.assertEqual(provider.list_pages, [])
+
+    @override_settings(IAM_PERMISSION_BACKEND="v4", IAM_V4_CALLBACK_AUTH_MODE="jwt_only")
+    def test_v4_jwt_only_accepts_verified_gateway_request_without_token_lookup(self):
+        provider = FakeResourceProvider()
+        dispatcher = self.make_dispatcher()
+        dispatcher.register("scene", provider)
+        request = self.callback_request(IAM_AUTH)
+        request.app = mock.Mock(verified=True)
+
+        response = dispatcher._dispatch(request)
+
+        self.assertEqual(response.status_code, 200)
+        self.gateway.get.assert_not_called()
+        self.assertEqual(len(provider.list_pages), 1)
+
+    @override_settings(IAM_PERMISSION_BACKEND="v4", IAM_V4_CALLBACK_AUTH_MODE="jwt_only")
+    def test_v4_jwt_only_rejects_unverified_app(self):
+        dispatcher = self.make_dispatcher()
+        request = self.callback_request(IAM_AUTH)
+        request.app = mock.Mock(verified=False)
+
+        response = dispatcher._dispatch(request)
+
+        self.assertEqual(response.status_code, 401)
+        self.gateway.get.assert_not_called()
+
     def callback_request(self, auth, **kwargs):
         return RequestFactory().post(
             "/api/v1/iam/resources/",

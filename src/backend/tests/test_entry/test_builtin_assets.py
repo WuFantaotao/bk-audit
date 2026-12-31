@@ -247,10 +247,7 @@ class BuiltinAssetCallbackTests(TestCase):
             },
         )
         self.assertIs(schema_request.kwargs["allow_redirects"], False)
-        if expected_headers:
-            self.assertIs(precheck_request.kwargs["allow_redirects"], False)
-        else:
-            self.assertNotIn("allow_redirects", precheck_request.kwargs)
+        self.assertIs(precheck_request.kwargs["allow_redirects"], False)
 
     def test_builtin_asset_three_routes_use_runtime_tenant(self):
         for asset_id in ASSET_IDS:

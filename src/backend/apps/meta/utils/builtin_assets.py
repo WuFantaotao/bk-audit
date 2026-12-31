@@ -1,7 +1,9 @@
 """审计内置资产的本地身份与共享回调路由，不影响 IAM 注册和鉴权身份。"""
 
+import json
 from urllib.parse import urlsplit
 
+from blueapps.utils.logger import logger
 from django.conf import settings
 
 from apps.meta.constants import SystemSourceTypeEnum
@@ -9,6 +11,7 @@ from apps.meta.models import System
 from apps.permission.handlers.backends import get_iam_v4_callback_url
 from apps.permission.handlers.resource_types import ResourceEnum
 from core.tenant import TENANT_ID_HEADER, get_bk_tenant_id, use_multi_tenant_mode
+from core.utils.url_security import X_BKAPI_AUTHORIZATION_HEADER
 
 BUILTIN_ASSET_RESOURCE_TYPES = (
     ResourceEnum.RISK,
@@ -49,8 +52,12 @@ def _callback_endpoint(url: str) -> tuple[str, str, int | None, str] | None:
 
 
 def asset_callback_tenant_headers(system_id: str, callback_url: str) -> dict:
-    """仅向审计自身的已声明实际回调端点传当前实例租户。"""
-    if not use_multi_tenant_mode() or not is_audit_asset_system(system_id):
+    """多租户下向可信网关或审计自身已声明回调端点传当前实例租户。"""
+    if not use_multi_tenant_mode():
+        return {}
+    if is_trusted_gateway_url(callback_url):
+        return {TENANT_ID_HEADER: get_bk_tenant_id()}
+    if not is_audit_asset_system(system_id):
         return {}
 
     # 数据库里的地址只用于比对，不能用来声明可信端点。
@@ -58,3 +65,50 @@ def asset_callback_tenant_headers(system_id: str, callback_url: str) -> dict:
     if expected is not None and _callback_endpoint(callback_url) == expected:
         return {TENANT_ID_HEADER: get_bk_tenant_id()}
     return {}
+
+
+def is_trusted_gateway_url(url: str) -> bool:
+    """只有命中可信网关白名单才返回 True，不能只看地址长得像网关。"""
+    endpoint = _callback_endpoint(url)
+    if endpoint is None:
+        return False
+    _, hostname, port, _ = endpoint
+    for entry in _gateway_hosts():
+        entry_host, _, entry_port = entry.partition(":")
+        if entry_host != hostname:
+            continue
+        if entry_port:
+            # 带端口的白名单项按 host:port 精确匹配。
+            if port is not None and str(port) == entry_port:
+                return True
+        else:
+            # 不带端口的白名单项只约束主机名。
+            return True
+    return False
+
+
+def _gateway_hosts() -> tuple:
+    hosts = getattr(settings, "TRUSTED_ASSET_PULL_GATEWAY_HOSTS", ()) or ()
+    return tuple(host.strip().lower() for host in hosts if isinstance(host, str) and host.strip())
+
+
+def gateway_authorization_headers() -> dict:
+    """可信网关用的应用身份头；专用凭据未配置时不发，避免把主密钥带到第三方。"""
+    app_code = getattr(settings, "ASSET_PULL_APP_CODE", "") or ""
+    app_secret = getattr(settings, "ASSET_PULL_APP_SECRET", "") or ""
+    if not app_code or not app_secret:
+        logger.warning("[AssetPull] asset pull credentials are not configured, skip %s", X_BKAPI_AUTHORIZATION_HEADER)
+        return {}
+    return {X_BKAPI_AUTHORIZATION_HEADER: json.dumps({"bk_app_code": app_code, "bk_app_secret": app_secret})}
+
+
+def asset_pull_callback_headers(system, callback_url: str) -> dict:
+    """统一回调头：auth_token 非空带 Basic，命中白名单带网关应用头，多租户带租户头。"""
+    headers = {}
+    token = system.auth_token if isinstance(system.auth_token, str) else ""
+    if token.strip():
+        headers["Authorization"] = system.base64_token
+    if is_trusted_gateway_url(callback_url):
+        headers.update(gateway_authorization_headers())
+    headers.update(asset_callback_tenant_headers(system.system_id, callback_url))
+    return headers

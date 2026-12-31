@@ -169,7 +169,7 @@ from apps.meta.serializers import (
     UploadDataMapFileRequestSerializer,
     UploadDataMapFileResponseSerializer,
 )
-from apps.meta.utils.builtin_assets import asset_callback_tenant_headers
+from apps.meta.utils.builtin_assets import asset_pull_callback_headers
 from apps.meta.utils.globals import Globals
 from apps.meta.utils.system import (
     PermissionSorter,
@@ -940,10 +940,7 @@ class ResourceTypeSchema(Meta, CacheMixin, Resource):
             )
             return []
         request_body = {"type": resource_type.resource_type_id, "method": FETCH_INSTANCE_SCHEMA_METHOD}
-        request_header = {
-            "Authorization": system.base64_token,
-            **asset_callback_tenant_headers(system.system_id, request_url),
-        }
+        request_header = asset_pull_callback_headers(system, request_url)
         # 请求数据
         web = requests.session()
         try:
@@ -1245,14 +1242,13 @@ class GetAssetPullInfo(Meta, Resource):
         # 获取资源类型
         resource_type_id = validated_request_data["resource_type_id"]
         resource_type = ResourceType.objects.get(system_id=system_id, resource_type_id=resource_type_id)
-        # 响应
+        # 响应（auth_token 随 IAM Share 接口下线，不再对外返回）
         return {
             "system_id": system.system_id,
             "system_name": system.name,
             "resource_type_id": resource_type.resource_type_id,
             "resource_type_name": resource_type.name,
             "url": resource_type.resource_request_url(system),
-            "token": system.base64_token,
         }
 
 

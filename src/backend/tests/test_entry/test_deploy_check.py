@@ -252,7 +252,13 @@ class CommandTests(SimpleTestCase):
         self.assertIn("未解析到前端地址", stdout.getvalue())
         self.assertIn("通过 0，异常 0", stdout.getvalue())
 
-    @override_settings(APP_CODE="audit_app", SECRET_KEY="private", BK_IAM_SYSTEM_ID="audit", SYSTEM_TENANT_ID="system")
+    @override_settings(
+        APP_CODE="audit_app",
+        SECRET_KEY="private",
+        BK_IAM_SYSTEM_ID="audit",
+        SYSTEM_TENANT_ID="system",
+        IAM_V4_CALLBACK_URL="https://gateway.test/audit/api/iam/resources/",
+    )
     @patch("api.bk_iam_v4.default.BK_IAM_V4_API_URL", "https://gateway.test/iam/prod")
     @patch("api.utils.APIGW_URL_FORMAT", "https://{api_name}.invalid/{stage}")
     def test_builtin_dependencies_use_instance_except_callback(self):
@@ -262,7 +268,14 @@ class CommandTests(SimpleTestCase):
             response.request = request
             body = {"data": {"count": 0, "results": []}}
             if "/systems/audit/" in request.url:
-                body = {"data": {"system_info": {"id": "audit", "auth_token": "private"}}}
+                body = {
+                    "data": {
+                        "system_info": {
+                            "id": "audit",
+                            "callback_url": "https://gateway.test/audit/api/iam/resources/",
+                        }
+                    }
+                }
             elif "/uni_applications/" in request.url:
                 body = [{"code": "audit_app", "developers": ["private"]}]
             elif "virtual-users" in request.url:
@@ -277,11 +290,11 @@ class CommandTests(SimpleTestCase):
         ):
             dependencies(Probe(StringIO(), report))
         rows = {r["case"]: r for r in map(json.loads, report.getvalue().splitlines())}
-        for case in ("iam.system", "paas.app", "iam_callback_token"):
+        for case in ("iam.system", "paas.app", "iam_callback_url"):
             row = rows[case]
             self.assertEqual(row["status"], "OK", row)
             self.assertEqual(row["actor"], "application")
-            self.assertEqual(row["tenant_header"], "system" if case == "iam_callback_token" else "tenant_a")
+            self.assertEqual(row["tenant_header"], "system" if case == "iam_callback_url" else "tenant_a")
         self.assertNotIn("private", report.getvalue())
 
     def test_wrong_system_or_application_is_not_a_pass(self):

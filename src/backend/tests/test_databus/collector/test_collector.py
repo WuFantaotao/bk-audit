@@ -136,6 +136,7 @@ class TestJoinDataPrecheck(SimpleTestCase):
                     {"Authorization": system.base64_token, "X-Bk-Audit-Resource-Precheck": "1"},
                 )
                 self.assertEqual(request["timeout"], 30)
+                self.assertIs(request["allow_redirects"], False)
                 self.assertEqual(request["json"]["type"], "ticket_node")
                 self.assertEqual(request["json"]["method"], "fetch_instance_list")
                 self.assertEqual(request["json"]["filter"]["start_time"], 0)

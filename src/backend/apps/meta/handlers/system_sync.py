@@ -570,7 +570,7 @@ class IAMV4SystemSyncer(IamSystemSyncer):
                 "name": system_info["name"],
                 "description": system_info["description"],
                 "callback_url": system_info["callback_url"],
-                "auth_token": system_info["auth_token"],
+                "auth_token": system_info.get("auth_token") or "",
                 "clients": system_info["clients"],
                 "managers": system_info["managers"],
             }

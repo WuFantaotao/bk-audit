@@ -491,6 +491,8 @@ BK_IAM_APIGATEWAY_URL = os.getenv("BKAPP_BK_IAM_APIGATEWAY_URL", "").strip()
 BK_IAM_RESOURCE_API_HOST = (os.getenv("BKAPP_BK_IAM_RESOURCE_API_HOST") or "").strip()
 # 显式指定完整回调地址时，模型注册和运行时的自有端点校验使用同一配置。
 IAM_V4_CALLBACK_URL = os.getenv("BKAPP_IAM_V4_CALLBACK_URL", "").strip()
+# IAM V4 资源回调鉴权开关：jwt_or_basic 过渡期网关身份与 Basic 双认，jwt_only 只认网关注入身份。
+IAM_V4_CALLBACK_AUTH_MODE = os.getenv("BKAPP_IAM_V4_CALLBACK_AUTH_MODE", "jwt_or_basic").strip()
 # 权限主链路后端：v3 使用现有 IAM V3 SDK，v4 使用审计中心 IAM V4 兼容层。
 IAM_PERMISSION_BACKEND = os.getenv("BKAPP_IAM_PERMISSION_BACKEND", "v3")
 # V3 主链路下是否额外执行 V4 影子鉴权对比；仅记录差异，不影响线上返回结果。
@@ -990,6 +992,14 @@ HIGH_RISK_PORTS = {
         ","
     )  # noqa
 }
+
+# 资产拉取专用应用凭据：只用于出站拉取各系统网关资源，不复用 bk_audit 主密钥。
+ASSET_PULL_APP_CODE = os.getenv("BKAPP_ASSET_PULL_APP_CODE", "").strip()
+ASSET_PULL_APP_SECRET = get_secret("BKAPP_ASSET_PULL_APP_SECRET", "")
+# 逗号分隔的可信蓝鲸网关域名白名单，支持 host 或 host:port；未配置时不信任任何地址。
+TRUSTED_ASSET_PULL_GATEWAY_HOSTS = tuple(
+    host.strip() for host in os.getenv("BKAPP_TRUSTED_ASSET_PULL_GATEWAY_HOSTS", "").split(",") if host.strip()
+)
 
 # 检查丢失场景的间隔时间
 CHECK_LOST_SCENE_INTERVAL = int(os.getenv("BKAPP_CHECK_LOST_SCENE_INTERVAL", 10))
